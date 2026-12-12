@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rakieta w układzie słonecznym</title>
+<meta name="claude:search" content="Gra sandbox na telefon sterowana przechylaniem (żyroskop). Rakieta kosmiczna leci przez uproszczony układ słoneczny: słońce, osiem planet i ich księżyce krążą po orbitach, a ich grawitacja zakrzywia lot. Widok z góry, zawsze wycentrowany na rakiecie, z przyciskami przybliżania i oddalania. Nie ma celu ani punktów, przegrywa się tylko przez zderzenie.">
+<style>
+:root{--ink:#e8eefc;--accent:#7fd1ff;--panel:rgba(4,7,18,.92);color-scheme:dark}
+html,body{margin:0;height:100%;overflow:hidden;background:#05070f;color:var(--ink);font-family:"Trebuchet MS","Segoe UI",Roboto,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none}
+canvas{position:fixed;inset:0;display:block}
+#hud{position:fixed;left:14px;right:14px;top:calc(env(safe-area-inset-top,0px) + 10px);font-size:.95rem;line-height:1.45;pointer-events:none;text-shadow:0 1px 3px #000}
+#hud b{color:var(--accent)}
+.rb{position:fixed;width:58px;height:58px;border-radius:50%;border:1px solid rgba(255,255,255,.35);background:rgba(20,30,60,.72);color:var(--ink);font:inherit;font-size:30px;line-height:1;padding:0;display:flex;align-items:center;justify-content:center;touch-action:none;cursor:pointer;margin:0}
+.rb:active{background:rgba(60,90,160,.85)}
+#zin{right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 84px)}
+#zout{right:calc(14px + env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 16px)}
+#cal{left:calc(14px + env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 16px);font-size:24px}
+.ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--panel);padding:24px;box-sizing:border-box;text-align:center}
+.ov[hidden]{display:none}
+.card{max-width:340px}
+h1{font-size:1.9rem;margin:0 0 12px;line-height:1.1}
+p{line-height:1.5;margin:0 0 12px}
+.small{font-size:.9rem;opacity:.7}
+.go{font:inherit;font-weight:700;font-size:1.1rem;background:var(--accent);color:#04121c;border:0;border-radius:12px;padding:14px 28px;margin-top:8px;cursor:pointer}
+.rb:focus-visible,.go:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="hud"></div>
+<button class="rb" id="zin" aria-label="Przybliż">+</button>
+<button class="rb" id="zout" aria-label="Oddal">&minus;</button>
+<button class="rb" id="cal" aria-label="Skalibruj przechył">&#8982;</button>
+
+<div class="ov" id="menu"><div class="card">
+  <h1>Rakieta w układzie słonecznym</h1>
+  <p>Przechyl telefon w stronę, w którą ma ciągnąć silnik. Paliwa nie brakuje, ale w kosmosie nie ma hamulców: rakieta leci dalej, a grawitacja planet i księżyców zakrzywia jej tor.</p>
+  <p class="small">Przyciski + i − w prawym dolnym rogu zmieniają skalę, a ⌖ ustawia obecne położenie telefonu jako neutralne. Rozbić się można o słońce, planetę lub księżyc. Na komputerze: strzałki i klawisze + i −.</p>
+  <button class="go" id="start">Start</button>
+</div></div>
+
+<div class="ov" id="over" hidden><div class="card">
+  <h1>Kolizja!</h1>
+  <p id="res"></p>
+  <button class="go" id="again">Lecimy dalej</button>
+</div></div>
+
+<script>
+(function(){
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+let W,H,dpr,zmin,zmax,zf=0.84;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;cv.style.width=W+'px';cv.style.height=H+'px';const m=Math.min(W,H)/2;zmin=m/1250;zmax=m/32}
+addEventListener('resize',resize);resize();
+const zoom=()=>zmin*Math.pow(zmax/zmin,zf);
+
+// ---- the system (simplified, compressed scale) ----
+const MU_SUN=52920,B=[];
+function add(n,R,a,p,c,mu,ring){const w=a?Math.sqrt(B[p].mu/(a*a*a)):0;B.push({n,R,a,p,c,mu,w,ph:Math.random()*6.283,x:0,y:0,ring:!!ring})}
+const pl=(n,R,a,c,ring)=>add(n,R,a,0,c,50*R*R,ring);
+const mo=(n,R,a,p,c)=>add(n,R,a,p,c,20*R*R);
+add('Słońce',36,0,-1,'#ffd35a',MU_SUN);
+pl('Merkury',4,120,'#a8a29a');   //1
+pl('Wenus',7,190,'#e5c07b');     //2
+pl('Ziemia',8,270,'#4f8fe0');    //3
+pl('Mars',5,360,'#c8553d');      //4
+pl('Jowisz',22,560,'#d8b084');   //5
+pl('Saturn',18,760,'#e3d29a',1); //6
+pl('Uran',12,940,'#8fd9e0');     //7
+pl('Neptun',12,1100,'#4a62d6');  //8
+mo('Księżyc',2.2,28,3,'#bfbfbf');
+mo('Fobos',1,11,4,'#8a7f77');mo('Deimos',0.9,17,4,'#9a8f86');
+mo('Io',2.4,40,5,'#e6d36a');mo('Europa',2.2,54,5,'#d9d2c0');mo('Ganimedes',3.4,72,5,'#9c8f80');mo('Kallisto',3,96,5,'#6f6358');
+mo('Enceladus',1.4,42,6,'#f1f1f1');mo('Rea',2,54,6,'#bdb7ad');mo('Tytan',3.3,78,6,'#d79a45');
+mo('Tytania',2,30,7,'#a59c92');mo('Oberon',1.9,42,7,'#8d8279');
+mo('Tryton',2.6,32,8,'#c9c3b8');
+
+function updatePos(tt){
+  for(const b of B){
+    if(b.p<0){b.x=0;b.y=0}
+    else{const q=B[b.p],an=b.ph+b.w*tt;b.x=q.x+b.a*Math.cos(an);b.y=q.y+b.a*Math.sin(an)}
+  }
+}
+
+// ---- rocket ----
+const RR=0.8,A=60,MAXDEG=25,DEAD=1.5;
+let t=0,state='menu',crashT=0,crashName='',rk={x:0,y:0,vx:0,vy:0,h:-Math.PI/2,th:0},trail=[],trailT=0;
+
+function respawn(){
+  // start on a circular solar orbit between Mars and Jupiter, at the angle with the most clearance from planets
+  const R0=450,wr=Math.sqrt(MU_SUN/(R0*R0*R0));let best=0,bs=-1;
+  for(let i=0;i<24;i++){
+    const an=i/24*6.283;let sc=1e9;
+    for(const d of [0,15,30,45,60]){
+      updatePos(t+d);
+      const rx=Math.cos(an+wr*d)*R0,ry=Math.sin(an+wr*d)*R0;
+      for(const b of B)sc=Math.min(sc,Math.hypot(b.x-rx,b.y-ry)-b.R*(b.mu>5000?3:1));
+    }
+    if(sc>bs){bs=sc;best=an}
+  }
+  updatePos(t);
+  const ox=Math.cos(best),oy=Math.sin(best),vc=Math.sqrt(MU_SUN/R0);
+  rk.x=ox*R0;rk.y=oy*R0;rk.vx=-oy*vc;rk.vy=ox*vc;rk.h=best;rk.th=0;
+  trail=[];trailT=0;zf=0.4;neutral=mapped();state='play';
+}
+
+// ---- input ----
+let raw={g:0,b:0},hasSensor=false,neutral={x:0,y:0};
+const keys={};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
+function mapped(){
+  const ang=(screen.orientation&&screen.orientation.angle)||window.orientation||0;
+  const a=((ang%360)+360)%360;
+  if(a===90)return{x:raw.b,y:-raw.g};
+  if(a===180)return{x:-raw.g,y:-raw.b};
+  if(a===270)return{x:-raw.b,y:raw.g};
+  return{x:raw.g,y:raw.b};
+}
+function tilt(){
+  const kx=(keys.arrowright||keys.d?1:0)-(keys.arrowleft||keys.a?1:0);
+  const ky=(keys.arrowdown||keys.s?1:0)-(keys.arrowup||keys.w?1:0);
+  if(kx||ky)return{x:kx*MAXDEG,y:ky*MAXDEG};
+  if(!hasSensor)return{x:0,y:0};
+  const m=mapped();return{x:m.x-neutral.x,y:m.y-neutral.y};
+}
+function thrustVec(){
+  const v=tilt(),m=Math.hypot(v.x,v.y);
+  if(m<DEAD)return[0,0,0];
+  const f=Math.min(1,(m-DEAD)/(MAXDEG-DEAD));
+  return[v.x/m*f,v.y/m*f,f];
+}
+let zdir=0;
+function hold(id,d){
+  const el=$(id);
+  el.addEventListener('pointerdown',e=>{zdir=d;try{el.setPointerCapture(e.pointerId)}catch(_){}});
+  ['pointerup','pointercancel','lostpointercapture'].forEach(n=>el.addEventListener(n,()=>{if(zdir===d)zdir=0}));
+}
+hold('zin',1);hold('zout',-1);
+$('cal').addEventListener('click',()=>{neutral=mapped()});
+addEventListener('wheel',e=>{zf=Math.max(0,Math.min(1,zf-e.deltaY*0.001))},{passive:true});
+
+// ---- simulation ----
+function crash(b){state='crash';crashT=0;crashName=b.n}
+function step(dt){
+  if(state!=='play')return;
+  const tv=thrustVec(),tx=tv[0],ty=tv[1];rk.th=tv[2];
+  if(tv[2]>0.02){let d=Math.atan2(ty,tx)-rk.h;d=Math.atan2(Math.sin(d),Math.cos(d));rk.h+=d*Math.min(1,dt*10)}
+  const sp=Math.hypot(rk.vx,rk.vy),n=Math.max(4,Math.min(60,Math.ceil(sp*dt/0.6))),h=dt/n;
+  for(let s=0;s<n;s++){
+    t+=h;updatePos(t);
+    let ax=tx*A,ay=ty*A;
+    for(const b of B){
+      const dx=b.x-rk.x,dy=b.y-rk.y,r2=dx*dx+dy*dy,e=0.3*b.R,inv=b.mu/Math.pow(r2+e*e,1.5);
+      ax+=dx*inv;ay+=dy*inv;
+    }
+    rk.vx+=ax*h;rk.vy+=ay*h;rk.x+=rk.vx*h;rk.y+=rk.vy*h;
+    for(const b of B){
+      const dx=b.x-rk.x,dy=b.y-rk.y,rr=b.R+RR;
+      if(dx*dx+dy*dy<rr*rr){crash(b);return}
+    }
+  }
+  trailT+=dt;
+  if(trailT>0.08){trailT=0;trail.push([rk.x,rk.y,t])}
+  while(trail.length&&t-trail[0][2]>10)trail.shift();
+}
+
+// ---- stars ----
+const stars=[];for(let i=0;i<140;i++)stars.push({x:Math.random(),y:Math.random(),s:Math.random()*1.3+0.3,d:Math.random()*0.8+0.2});
+function drawStars(dt){
+  for(const s of stars){
+    s.x-=rk.vx*0.00012*s.d*dt*60/ (W/390);s.y-=rk.vy*0.00012*s.d*dt*60/(H/844);
+    s.x-=Math.floor(s.x);s.y-=Math.floor(s.y);
+    ctx.globalAlpha=0.35+0.45*s.d;ctx.fillStyle='#cfe0ff';ctx.fillRect(s.x*W,s.y*H,s.s,s.s);
+  }
+  ctx.globalAlpha=1;
+}
+
+// ---- drawing ----
+function draw(dt){
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle='#05070f';ctx.fillRect(0,0,W,H);
+  drawStars(dt);
+  const z=zoom(),cx=W/2,cy=H/2;
+  const sx=x=>cx+(x-rk.x)*z,sy=y=>cy+(y-rk.y)*z;
+  // orbits
+  ctx.lineWidth=1;
+  for(const b of B){
+    if(!b.a)continue;
+    const q=B[b.p],r=b.a*z;
+    if(r<(b.p===0?8:10)||r>5000)continue;
+    ctx.strokeStyle=b.p===0?'rgba(150,180,255,.13)':'rgba(150,180,255,.1)';
+    ctx.beginPath();ctx.arc(sx(q.x),sy(q.y),r,0,7);ctx.stroke();
+  }
+  // trail (fades out over 10 s)
+  if(trail.length>0){
+    ctx.lineWidth=1.5;
+    let px=sx(trail[0][0]),py=sy(trail[0][1]);
+    for(let i=1;i<=trail.length;i++){
+      const p=i<trail.length?trail[i]:null,x=p?sx(p[0]):cx,y=p?sy(p[1]):cy;
+      const age=t-trail[i-1][2],al=Math.max(0,1-age/10)*0.5;
+      ctx.strokeStyle='rgba(127,209,255,'+al+')';ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(x,y);ctx.stroke();
+      px=x;py=y;
+    }
+  }
+  // bodies
+  ctx.font='11px "Trebuchet MS",sans-serif';
+  for(const b of B){
+    const x=sx(b.x),y=sy(b.y),pr=Math.max(b.R*z,b.p<0?6:b.p===0?2.6:1.5);
+    if(x<-pr-60||x>W+pr+60||y<-pr-30||y>H+pr+30)continue;
+    if(b.p<0){
+      const g=ctx.createRadialGradient(x,y,pr*0.6,x,y,pr*3.2);
+      g.addColorStop(0,'rgba(255,200,90,.55)');g.addColorStop(1,'rgba(255,200,90,0)');
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,pr*3.2,0,7);ctx.fill();
+    }
+    if(b.ring&&b.R*z>2.5){ctx.strokeStyle='rgba(205,187,138,.55)';ctx.lineWidth=0.5*b.R*z;ctx.beginPath();ctx.arc(x,y,1.65*b.R*z,0,7);ctx.stroke()}
+    ctx.fillStyle=b.c;ctx.beginPath();ctx.arc(x,y,pr,0,7);ctx.fill();
+    if(pr>4&&b.p>=0){
+      const d=Math.hypot(b.x,b.y)||1,ux=-b.x/d,uy=-b.y/d;
+      const g=ctx.createRadialGradient(x+ux*pr*0.45,y+uy*pr*0.45,pr*0.15,x,y,pr*1.05);
+      g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.7)');
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,pr,0,7);ctx.fill();
+    }
+    const showLabel=b.p<=0||b.a*z>34;
+    if(showLabel){ctx.fillStyle='rgba(232,238,252,.78)';ctx.fillText(b.n,x+pr+4,y-pr-2)}
+  }
+  // rocket
+  if(state==='play'||(state==='crash'&&crashT<0.05)){
+    ctx.strokeStyle='rgba(127,209,255,.4)';ctx.lineWidth=1;ctx.beginPath();ctx.arc(cx,cy,15,0,7);ctx.stroke();
+    ctx.save();ctx.translate(cx,cy);ctx.rotate(rk.h);
+    if(rk.th>0.02){
+      const fl=(10+16*rk.th)*(0.8+0.4*Math.random());
+      ctx.fillStyle='#ffb347';ctx.beginPath();ctx.moveTo(-6,-3);ctx.lineTo(-6-fl,0);ctx.lineTo(-6,3);ctx.fill();
+      ctx.fillStyle='#fff3c4';ctx.beginPath();ctx.moveTo(-6,-1.6);ctx.lineTo(-6-fl*0.55,0);ctx.lineTo(-6,1.6);ctx.fill();
+    }
+    ctx.fillStyle='#e9eef7';ctx.beginPath();ctx.moveTo(10,0);ctx.lineTo(3,-4);ctx.lineTo(-6,-4);ctx.lineTo(-6,4);ctx.lineTo(3,4);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#d24c4c';ctx.beginPath();ctx.moveTo(10,0);ctx.lineTo(5,-3);ctx.lineTo(5,3);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#7aa7d8';ctx.beginPath();ctx.moveTo(-6,-4);ctx.lineTo(-10,-8);ctx.lineTo(-2,-4);ctx.fill();
+    ctx.beginPath();ctx.moveTo(-6,4);ctx.lineTo(-10,8);ctx.lineTo(-2,4);ctx.fill();
+    ctx.restore();
+  }
+  // explosion
+  if(state==='crash'){
+    const k=Math.min(1,crashT/1.2),r=8+70*k;
+    const g=ctx.createRadialGradient(cx,cy,0,cx,cy,r);
+    g.addColorStop(0,'rgba(255,240,180,'+(0.9*(1-k))+')');g.addColorStop(0.5,'rgba(255,140,50,'+(0.7*(1-k))+')');g.addColorStop(1,'rgba(255,60,30,0)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,r,0,7);ctx.fill();
+  }
+  // edge arrows to the Sun and the nearest planet when they are off screen
+  if(state==='play'){
+    let np=null,nd=1e9;
+    for(const b of B){if(b.p!==0)continue;const d=Math.hypot(b.x-rk.x,b.y-rk.y);if(d<nd){nd=d;np=b}}
+    let idx=0;
+    for(const b of [B[0],np]){
+      if(!b)continue;
+      const x=sx(b.x),y=sy(b.y),pr=Math.max(b.R*z,6);
+      if(x>-pr&&x<W+pr&&y>-pr&&y<H+pr)continue;
+      const dx=x-cx,dy=y-cy,L=Math.hypot(dx,dy)||1,ux=dx/L,uy=dy/L;
+      const hx=W/2-30,hy=dy>0?H/2-120:H/2-60;
+      const k=Math.min(hx/Math.max(Math.abs(ux),1e-9),hy/Math.max(Math.abs(uy),1e-9));
+      const ax=cx+ux*k,ay=cy+uy*k;
+      ctx.save();ctx.translate(ax,ay);ctx.rotate(Math.atan2(uy,ux));
+      ctx.fillStyle=b.p<0?'#ffd35a':b.c;ctx.strokeStyle='rgba(0,0,0,.6)';ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(14,0);ctx.lineTo(-8,-10);ctx.lineTo(-3,0);ctx.lineTo(-8,10);ctx.closePath();ctx.stroke();ctx.fill();
+      ctx.restore();
+      const dist=Math.max(0,Math.hypot(b.x-rk.x,b.y-rk.y)-b.R);
+      ctx.fillStyle='rgba(232,238,252,.92)';ctx.font='12px "Trebuchet MS",sans-serif';
+      const right=ax>W/2;ctx.textAlign=right?'right':'left';
+      ctx.fillText(b.n+' · '+dist.toFixed(0),ax+(right?-20:20),ay+4+idx*15);ctx.textAlign='left';
+      idx++;
+    }
+  }
+  hud();
+}
+let hudT=0;
+function hud(){
+  if(performance.now()-hudT<120)return;hudT=performance.now();
+  let best=null,bd=1e9;
+  for(const b of B){const d=Math.hypot(b.x-rk.x,b.y-rk.y)-b.R;if(d<bd){bd=d;best=b}}
+  const sp=Math.hypot(rk.vx,rk.vy);
+  $('hud').innerHTML=state==='menu'?'':'Najbliżej: <b>'+best.n+'</b>, '+Math.max(0,bd).toFixed(0)+' j.<br>Prędkość: <b>'+sp.toFixed(0)+'</b> j./s';
+}
+
+let last=performance.now();
+function frame(now){
+  const dt=Math.min(0.033,(now-last)/1000);last=now;
+  if(keys['+']||keys['=']||keys['e'])zdir=1;else if(keys['-']||keys['_']||keys['q'])zdir=-1;
+  if(zdir)zf=Math.max(0,Math.min(1,zf+zdir*0.45*dt));
+  if(state==='play')step(dt);
+  else if(state==='crash'){crashT+=dt;if(crashT>1.2&&$('over').hidden){$('res').textContent='Rozbiłeś się o: '+crashName+'.';$('over').hidden=false}}
+  else if(state==='menu'){t+=dt;updatePos(t);rk.x=B[3].x+60;rk.y=B[3].y}
+  draw(dt);
+  requestAnimationFrame(frame);
+}
+
+async function begin(){
+  try{
+    if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+      await DeviceOrientationEvent.requestPermission();
+    }
+  }catch(e){}
+  addEventListener('deviceorientation',e=>{
+    if(e.gamma==null||e.beta==null)return;
+    hasSensor=true;raw.g=e.gamma;raw.b=e.beta;
+  });
+  try{screen.orientation.lock('portrait').catch(()=>{})}catch(e){}
+  $('menu').hidden=true;respawn();
+}
+$('start').addEventListener('click',begin);
+$('again').addEventListener('click',()=>{$('over').hidden=true;respawn()});
+updatePos(0);
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
