@@ -36,7 +36,7 @@ p{line-height:1.5;margin:0 0 12px}
 <div class="ov" id="menu"><div class="card">
   <h1>Rakieta w układzie słonecznym</h1>
   <p>Przechyl telefon w stronę, w którą ma ciągnąć silnik. Paliwa nie brakuje, ale w kosmosie nie ma hamulców: rakieta leci dalej, a grawitacja planet i księżyców zakrzywia jej tor.</p>
-  <p class="small">Przyciski + i − w prawym dolnym rogu zmieniają skalę, a ⌖ ustawia obecne położenie telefonu jako neutralne. Rozbić się można o słońce, planetę lub księżyc. Na komputerze: strzałki i klawisze + i −.</p>
+  <p class="small">Przyciski + i − w prawym dolnym rogu zmieniają skalę, a ⌖ wraca do kalibracji położenia telefonu. Rozbić się można o słońce, planetę lub księżyc. Na komputerze: strzałki i klawisze + i −.</p>
   <button class="go" id="start">Start</button>
 </div></div>
 
@@ -84,8 +84,8 @@ function updatePos(tt){
 }
 
 // ---- rocket ----
-const RR=0.8,A=60,MAXDEG=25,DEAD=1.5;
-let t=0,state='menu',crashT=0,crashName='',rk={x:0,y:0,vx:0,vy:0,h:-Math.PI/2,th:0},trail=[],trailT=0;
+const RR=0.8,A=60,MAXDEG=25,DEAD=1.5,CAL_TOL=3.5;
+let t=0,state='menu',calibT=0,crashT=0,crashName='',rk={x:0,y:0,vx:0,vy:0,h:-Math.PI/2,th:0},trail=[],trailT=0;
 
 function respawn(){
   // start on a circular solar orbit between Mars and Jupiter, at the angle with the most clearance from planets
@@ -102,7 +102,7 @@ function respawn(){
   updatePos(t);
   const ox=Math.cos(best),oy=Math.sin(best),vc=Math.sqrt(MU_SUN/R0);
   rk.x=ox*R0;rk.y=oy*R0;rk.vx=-oy*vc;rk.vy=ox*vc;rk.h=best;rk.th=0;
-  trail=[];trailT=0;zf=0.4;neutral=mapped();state='play';
+  trail=[];trailT=0;zf=0.4;neutral={x:0,y:0};calibT=0;state='calib';
 }
 
 // ---- input ----
@@ -138,7 +138,7 @@ function hold(id,d){
   ['pointerup','pointercancel','lostpointercapture'].forEach(n=>el.addEventListener(n,()=>{if(zdir===d)zdir=0}));
 }
 hold('zin',1);hold('zout',-1);
-$('cal').addEventListener('click',()=>{neutral=mapped()});
+$('cal').addEventListener('click',()=>{if(state==='play'){calibT=0;state='calib'}});
 addEventListener('wheel',e=>{zf=Math.max(0,Math.min(1,zf-e.deltaY*0.001))},{passive:true});
 
 // ---- simulation ----
@@ -178,7 +178,40 @@ function drawStars(dt){
 }
 
 // ---- drawing ----
+function drawCalib(){
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle='#05070f';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#cfe0ff';
+  for(const s of stars){ctx.globalAlpha=0.3+0.4*s.d;ctx.fillRect(s.x*W,s.y*H,s.s,s.s)}
+  ctx.globalAlpha=1;
+  $('hud').textContent='';
+  const cx=W/2,cy=H/2,ppd=Math.min(W,H)*0.35/MAXDEG,tol=CAL_TOL*ppd;
+  ctx.strokeStyle='rgba(127,209,255,.5)';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.moveTo(cx-tol*4,cy);ctx.lineTo(cx+tol*4,cy);ctx.moveTo(cx,cy-tol*4);ctx.lineTo(cx,cy+tol*4);ctx.stroke();
+  ctx.beginPath();ctx.arc(cx,cy,tol,0,7);ctx.stroke();
+  if(calibT>0){ctx.strokeStyle='#5fd38a';ctx.lineWidth=4;ctx.beginPath();ctx.arc(cx,cy,tol+7,-Math.PI/2,-Math.PI/2+2*Math.PI*Math.min(1,calibT));ctx.stroke()}
+  ctx.save();ctx.translate(cx,cy);ctx.rotate(-Math.PI/2);ctx.scale(0.9,0.9);
+  ctx.fillStyle='#e9eef7';ctx.beginPath();ctx.moveTo(10,0);ctx.lineTo(3,-4);ctx.lineTo(-6,-4);ctx.lineTo(-6,4);ctx.lineTo(3,4);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#d24c4c';ctx.beginPath();ctx.moveTo(10,0);ctx.lineTo(5,-3);ctx.lineTo(5,3);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#7aa7d8';ctx.beginPath();ctx.moveTo(-6,-4);ctx.lineTo(-10,-8);ctx.lineTo(-2,-4);ctx.fill();
+  ctx.beginPath();ctx.moveTo(-6,4);ctx.lineTo(-10,8);ctx.lineTo(-2,4);ctx.fill();
+  ctx.restore();
+  const v=tilt();let dx=v.x*ppd,dy=v.y*ppd;
+  const m=Math.hypot(dx,dy),mx=Math.min(W,H)*0.42;
+  if(m>mx){dx*=mx/m;dy*=mx/m}
+  ctx.fillStyle='rgba(255,255,255,.92)';ctx.strokeStyle='#2a3a66';ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(cx+dx,cy+dy,7,0,7);ctx.fill();ctx.stroke();
+  ctx.textAlign='center';ctx.fillStyle='#e8eefc';
+  ctx.font='700 22px "Trebuchet MS",sans-serif';ctx.fillText('Połóż telefon poziomo',cx,H*0.2);
+  ctx.font='14px "Trebuchet MS",sans-serif';ctx.fillStyle='rgba(232,238,252,.75)';
+  ctx.fillText('Ustaw kropkę w kółku wokół rakiety',cx,H*0.2+26);
+  ctx.fillText('i przytrzymaj przez sekundę',cx,H*0.2+46);
+  if(!hasSensor)ctx.fillText('Brak czujników: kalibracja zakończy się sama',cx,H*0.8);
+  ctx.textAlign='left';
+}
+
 function draw(dt){
+  if(state==='calib'){drawCalib();return}
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.fillStyle='#05070f';ctx.fillRect(0,0,W,H);
   drawStars(dt);
@@ -287,7 +320,14 @@ function frame(now){
   const dt=Math.min(0.033,(now-last)/1000);last=now;
   if(keys['+']||keys['=']||keys['e'])zdir=1;else if(keys['-']||keys['_']||keys['q'])zdir=-1;
   if(zdir)zf=Math.max(0,Math.min(1,zf+zdir*0.45*dt));
+  const hideUI=state==='calib'||state==='menu';
+  ['zin','zout','cal'].forEach(id=>{$(id).style.visibility=hideUI?'hidden':'visible'});
   if(state==='play')step(dt);
+  else if(state==='calib'){
+    const v=tilt();
+    if(Math.hypot(v.x,v.y)<CAL_TOL)calibT+=dt;else calibT=0;
+    if(calibT>=1){neutral={x:0,y:0};state='play'}
+  }
   else if(state==='crash'){crashT+=dt;if(crashT>1.2&&$('over').hidden){$('res').textContent='Rozbiłeś się o: '+crashName+'.';$('over').hidden=false}}
   else if(state==='menu'){t+=dt;updatePos(t);rk.x=B[3].x+60;rk.y=B[3].y}
   draw(dt);
